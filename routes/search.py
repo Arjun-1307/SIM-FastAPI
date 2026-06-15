@@ -13,9 +13,9 @@ _model = None
 def get_model():
     global _model
     if _model is None:
-        print("⏳ Loading sentence-transformers model...")
+        print("[INFO] Loading sentence-transformers model...")
         _model = SentenceTransformer("all-MiniLM-L6-v2")
-        print("✅ Model loaded.")
+        print("[OK] Model loaded.")
     return _model
 
 

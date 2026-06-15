@@ -31,16 +31,16 @@ async def lifespan(app: FastAPI):
 
         app.mongodb = app.mongodb_client[MONGO_DB]
 
-        print(f"✅ FastAPI connected to MongoDB: {MONGO_DB}")
+        print(f"[OK] FastAPI connected to MongoDB: {MONGO_DB}")
 
     except Exception as e:
-        print(f"❌ MongoDB connection failed: {e}")
+        print(f"[ERROR] MongoDB connection failed: {e}")
 
     yield
 
     try:
         app.mongodb_client.close()
-        print("🔒 MongoDB connection closed")
+        print("[CLOSED] MongoDB connection closed")
     except Exception:
         pass
 
