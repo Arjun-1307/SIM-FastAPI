@@ -1,6 +1,6 @@
 import os
-import asyncio
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
@@ -14,24 +14,45 @@ from routes import search, embeddings, health
 MONGO_URI = os.getenv("MONGODB_URI")
 MONGO_DB = os.getenv("MONGODB_DB", "studentdb")
 
+# Spring Boot Render URL
+SPRING_API_URL = os.getenv(
+    "SPRING_API",
+    "https://sim-springboot.onrender.com"
+)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.mongodb_client = motor.motor_asyncio.AsyncIOMotorClient(MONGO_URI)
-    app.mongodb = app.mongodb_client[MONGO_DB]
-    print(f"✅ FastAPI connected to MongoDB: {MONGO_DB}")
+
+    try:
+        app.mongodb_client = motor.motor_asyncio.AsyncIOMotorClient(
+            MONGO_URI,
+            serverSelectionTimeoutMS=5000
+        )
+
+        app.mongodb = app.mongodb_client[MONGO_DB]
+
+        print(f"✅ FastAPI connected to MongoDB: {MONGO_DB}")
+
+    except Exception as e:
+        print(f"❌ MongoDB connection failed: {e}")
 
     yield
 
-    app.mongodb_client.close()
-    print("🔒 MongoDB connection closed")
+    try:
+        app.mongodb_client.close()
+        print("🔒 MongoDB connection closed")
+    except Exception:
+        pass
+
 
 app = FastAPI(
     title="SIM FastAPI - Semantic Search Service",
     description="AI-powered semantic search for Student Information Management System",
     version="1.0.0",
-    lifespan=lifespan,
+    lifespan=lifespan
 )
 
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -40,10 +61,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(health.router, prefix="/api", tags=["Health"])
-app.include_router(search.router, prefix="/api/search", tags=["Semantic Search"])
-app.include_router(embeddings.router, prefix="/api/embeddings", tags=["Embeddings"])
+# Routers
+app.include_router(
+    health.router,
+    prefix="/api",
+    tags=["Health"]
+)
 
+app.include_router(
+    search.router,
+    prefix="/api/search",
+    tags=["Semantic Search"]
+)
+
+app.include_router(
+    embeddings.router,
+    prefix="/api/embeddings",
+    tags=["Embeddings"]
+)
+
+# Root endpoint
 @app.get("/")
 async def root():
     return {
@@ -51,17 +88,16 @@ async def root():
         "status": "running"
     }
 
-# Spring Boot Render URL
-SPRING_API_URL = os.getenv(
-    "SPRING_API",
-    "https://sim-springboot.onrender.com"
-)
 
+# Proxy requests to Spring Boot
 @app.api_route(
     "/{path_name:path}",
     methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"]
 )
-async def mediate_to_spring(path_name: str, request: Request):
+async def mediate_to_spring(
+    path_name: str,
+    request: Request
+):
 
     target_url = f"{SPRING_API_URL}/{path_name}"
 
@@ -71,8 +107,9 @@ async def mediate_to_spring(path_name: str, request: Request):
     body = await request.body()
     query_params = dict(request.query_params)
 
-    async with httpx.AsyncClient() as client:
-        try:
+    try:
+        async with httpx.AsyncClient() as client:
+
             response = await client.request(
                 method=request.method,
                 url=target_url,
@@ -82,9 +119,10 @@ async def mediate_to_spring(path_name: str, request: Request):
                 timeout=30.0
             )
 
-            res_headers = {}
+            response_headers = {}
 
             for k, v in response.headers.items():
+
                 if k.lower() in [
                     "content-encoding",
                     "content-length",
@@ -98,25 +136,17 @@ async def mediate_to_spring(path_name: str, request: Request):
                 ]:
                     continue
 
-                res_headers[k] = v
+                response_headers[k] = v
 
             return Response(
                 content=response.content,
                 status_code=response.status_code,
-                headers=res_headers
+                headers=response_headers
             )
 
-        except httpx.RequestError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Cannot connect to Spring Boot service: {str(exc)}"
-            )
+    except httpx.RequestError as exc:
 
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(
-        "main:app",
-        host="0.0.0.0",
-        port=int(os.getenv("PORT", 8000))
-    )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Cannot connect to Spring Boot service: {str(exc)}"
+        )
